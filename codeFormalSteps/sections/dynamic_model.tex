@@ -1,0 +1,104 @@
+\chapter{Dynamic Modeling of the Ingenuity Helicopter}
+
+This chapter details the mathematical derivation of the system dynamics implemented in the MATLAB script \texttt{ingenuity\_dynamics.m}. The model is based on the rigid body formulation for Vertical Take-Off and Landing (VTOL) vehicles, adapted to include the specific actuation mechanism of the Co-axial Mars Helicopter.
+
+\section{State Definition and Reference Frames}
+
+Following the conventions established in the course notes, we define two reference frames:
+\begin{itemize}
+    \item \textbf{Inertial Frame ($\mathcal{F}_I$):} Fixed to the Martian surface, following the North-East-Down (NED) convention. Basis vectors $\{ \mathbf{e}_1, \mathbf{e}_2, \mathbf{e}_3 \}$.
+    \item \textbf{Body Frame ($\mathcal{F}_B$):} Attached to the helicopter's Center of Mass (CoM). Basis vectors $\{ \mathbf{b}_1, \mathbf{b}_2, \mathbf{b}_3 \}$.
+\end{itemize}
+
+The state vector $\boldsymbol{\xi} \in \mathbb{R}^{12}$ implemented in the simulation is defined as:
+\begin{equation}
+    \boldsymbol{\xi} = \begin{bmatrix} \mathbf{p} \\ \mathbf{v} \\ \boldsymbol{\Theta} \\ \boldsymbol{\Omega} \end{bmatrix} = 
+    \begin{bmatrix} 
+    x \\ y \\ z \\ u \\ v \\ w \\ \phi \\ \theta \\ \psi \\ p \\ q \\ r 
+    \end{bmatrix}
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{p} \in \mathbb{R}^3$ is the position of the CoM in $\mathcal{F}_I$.
+    \item $\mathbf{v} \in \mathbb{R}^3$ is the linear velocity expressed in the \textbf{Body Frame} $\mathcal{F}_B$.
+    \item $\boldsymbol{\Theta} \in \mathbb{R}^3$ are the Z-Y-X Euler angles (Yaw, Pitch, Roll).
+    \item $\boldsymbol{\Omega} \in \mathbb{R}^3$ is the angular velocity expressed in $\mathcal{F}_B$.
+\end{itemize}
+
+\section{Kinematics and Rotation Matrix}
+
+The orientation of the body frame relative to the inertial frame is described by the rotation matrix $\mathbf{R}_B^I(\boldsymbol{\Theta}) \in SO(3)$. In the script, this is constructed using the standard Z-Y-X sequence:
+\begin{equation}
+    \mathbf{R}_B^I = \mathbf{R}_z(\psi) \mathbf{R}_y(\theta) \mathbf{R}_x(\phi)
+\end{equation}
+The time evolution of the position is related to the body velocity by this rotation matrix:
+\begin{equation}
+    \dot{\mathbf{p}} = \mathbf{R}_B^I \mathbf{v}
+\end{equation}
+The relationship between body angular rates $\boldsymbol{\Omega}$ and Euler rates $\dot{\boldsymbol{\Theta}}$ is given by the kinematic mapping matrix $\mathbf{W}(\boldsymbol{\Theta})$:
+\begin{equation}
+    \dot{\boldsymbol{\Theta}} = \mathbf{W}(\boldsymbol{\Theta}) \boldsymbol{\Omega} = 
+    \begin{bmatrix} 
+    1 & \sin\phi\tan\theta & \cos\phi\tan\theta \\
+    0 & \cos\phi & -\sin\phi \\
+    0 & \frac{\sin\phi}{\cos\theta} & \frac{\cos\phi}{\cos\theta}
+    \end{bmatrix} \boldsymbol{\Omega}
+\end{equation}
+
+\section{Force Generation and Swashplate Geometry}
+
+Unlike a standard quadrotor which generates moments via differential thrust, the Ingenuity helicopter uses a swashplate mechanism to tilt the rotor plane. The control inputs vector $\mathbf{u}$ is defined as:
+\begin{equation}
+    \mathbf{u} = [F_{mag}, \alpha, \beta, \tau_{yaw}]^T
+\end{equation}
+where $F_{mag}$ is the total thrust magnitude, $\alpha$ and $\beta$ are the cyclic pitch angles controlling the tilt of the thrust vector, and $\tau_{yaw}$ is the yaw torque.
+
+In the function \texttt{ingenuity\_dynamics.m}, the direction of the thrust vector $\mathbf{T}_{vec}$ in the body frame is derived from the geometry of the tilted rotor disk. Assuming small angles for $\alpha$ and $\beta$, the thrust vector components are:
+\begin{equation}
+    \mathbf{T}_{vec} = \frac{1}{\sqrt{1 + \tan^2\alpha + \tan^2\beta}} 
+    \begin{bmatrix} 
+    -\tan\alpha \\ 
+    \tan\beta \\ 
+    -1 
+    \end{bmatrix}
+\end{equation}
+The total rotor force in the body frame is then:
+\begin{equation}
+    \mathbf{F}_{rotor}^B = F_{mag} \cdot \mathbf{T}_{vec}
+\end{equation}
+Assuming the rotor hub is located at a distance $\mathbf{d}_{cm} = [0, 0, d_z]^T$ from the Center of Mass, this force generates both a translational force and a moment.
+
+\section{Equations of Motion}
+
+The dynamics are governed by the Newton-Euler equations for a rigid body.
+
+\subsection{Translational Dynamics}
+The translational acceleration in the body frame $\dot{\mathbf{v}}$ is computed by summing the external forces and accounting for the Coriolis effect due to the rotating reference frame:
+\begin{equation}
+    m \dot{\mathbf{v}} = \mathbf{F}_{tot}^B - m (\boldsymbol{\Omega} \times \mathbf{v}) + \mathbf{F}_{gravity}^B
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbf{F}_{tot}^B = \mathbf{F}_{rotor}^B - \mathbf{A}_{trans}\mathbf{v}$ includes the rotor thrust and linear aerodynamic drag.
+    \item $\mathbf{F}_{gravity}^B = (\mathbf{R}_B^I)^T \begin{bmatrix} 0 & 0 & mg \end{bmatrix}^T$ is the gravity vector rotated into the body frame.
+\end{itemize}
+
+\subsection{Rotational Dynamics}
+The angular acceleration $\dot{\boldsymbol{\Omega}}$ is derived from Euler's equation of motion:
+\begin{equation}
+    \mathbf{I} \dot{\boldsymbol{\Omega}} = \boldsymbol{\tau}_{tot}^B - \boldsymbol{\Omega} \times (\mathbf{I} \boldsymbol{\Omega})
+\end{equation}
+The total torque $\boldsymbol{\tau}_{tot}^B$ acting on the body consists of three components:
+\begin{enumerate}
+    \item \textbf{Thrust-Induced Torque:} Generated by the offset of the rotor force from the CoM:
+    \begin{equation}
+        \boldsymbol{\tau}_{thrust} = \mathbf{d}_{cm} \times \mathbf{F}_{rotor}^B
+    \end{equation}
+    \item \textbf{Reaction Torque:} The control input $\tau_{yaw}$ applied directly to the $z$-axis (representing the differential torque between the co-axial rotors).
+    \item \textbf{Aerodynamic Damping:} A rotational drag term $\boldsymbol{\tau}_{drag} = -\mathbf{A}_{rot} \boldsymbol{\Omega}$.
+\end{enumerate}
+
+Solving for $\dot{\boldsymbol{\Omega}}$, we obtain the implementation used in the script:
+\begin{equation}
+    \dot{\boldsymbol{\Omega}} = \mathbf{I}^{-1} \left( (\mathbf{d}_{cm} \times \mathbf{F}_{rotor}^B + \boldsymbol{\tau}_{yaw} + \boldsymbol{\tau}_{drag}) - \boldsymbol{\Omega} \times (\mathbf{I} \boldsymbol{\Omega}) \right)
+\end{equation}

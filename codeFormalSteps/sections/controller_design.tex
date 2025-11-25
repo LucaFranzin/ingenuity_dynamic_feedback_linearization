@@ -1,0 +1,95 @@
+\setcounter{chapter}{1} % Set to Chapter 2
+
+\chapter{Dynamic Feedback Linearization Controller Design}
+
+This chapter describes the design of the non-linear controller implemented in \texttt{dfl\_controller.m}. The objective is to achieve exact linearization of the system dynamics by algebraically transforming the non-linear model into a set of decoupled linear integrators.
+
+\section{Output Definition and Relative Degree Analysis}
+
+The control objective is to track a trajectory in 3D space while maintaining a desired heading. Therefore, we define the ``flat output'' vector $\boldsymbol{\eta}$ as:
+\begin{equation}
+    \boldsymbol{\eta} = \begin{bmatrix} x & y & z & \psi \end{bmatrix}^T
+\end{equation}
+
+To design the feedback linearization law, we must differentiate these outputs with respect to time until the physical control inputs $\mathbf{u}_{phys} = [F_{mag}, \boldsymbol{\tau}^T]^T$ appear explicitly.
+
+\subsection{Relative Degree of Position}
+The translational dynamics in the inertial frame are given by:
+\begin{equation}
+    \ddot{\mathbf{p}} = \mathbf{g} - \frac{T}{m} \mathbf{R} \mathbf{e}_3
+\end{equation}
+where $\mathbf{e}_3 = [0, 0, 1]^T$. We observe that the thrust magnitude $T$ ($F_{mag}$) appears in the second derivative of the position ($\ddot{\mathbf{p}}$). However, the torques $\boldsymbol{\tau}$, which control the orientation $\mathbf{R}$, do not appear at this level. They appear in the angular acceleration equation ($\dot{\boldsymbol{\Omega}}$), which relates to the second derivative of $\mathbf{R}$, and thus the fourth derivative of position ($\mathbf{p}^{(4)}$).
+
+This mismatch in relative degree (2 for Thrust, 4 for Torques via Position) prevents standard Static Feedback Linearization. To resolve this, we employ \textbf{Dynamic Extension}.
+
+\section{Dynamic Extension}
+
+We introduce a dynamic compensator to delay the appearance of the thrust input, ensuring it appears at the same differentiation level as the torques. We define two new states $\zeta_1, \zeta_2$:
+\begin{align}
+    \zeta_1 &= T \quad (\text{Thrust}) \\
+    \zeta_2 &= \dot{T} \quad (\text{Thrust Rate})
+\end{align}
+The new augmented input vector becomes $\mathbf{u}_{aug} = [\ddot{T}, \tau_x, \tau_y, \tau_z]^T$. With this extension, the thrust input $\ddot{T}$ now appears in the fourth derivative of position, matching the relative degree of the rotational dynamics.
+
+\section{Derivation of the Decoupling Matrix}
+
+We proceed to derive the relationship between the fourth derivative of position and the augmented inputs. Let $\mathbf{b}_3 = \mathbf{R}\mathbf{e}_3$ be the direction of the thrust vector in the inertial frame.
+
+The derivatives of the position vector $\mathbf{p}$ are:
+\begin{align}
+    \dot{\mathbf{p}} &= \mathbf{v}_I \\
+    \ddot{\mathbf{p}} &= \mathbf{g} - \frac{T}{m} \mathbf{b}_3 \\
+    \mathbf{p}^{(3)} &= -\frac{\dot{T}}{m}\mathbf{b}_3 - \frac{T}{m}\dot{\mathbf{b}}_3 \\
+    \mathbf{p}^{(4)} &= -\frac{\ddot{T}}{m}\mathbf{b}_3 - \frac{2\dot{T}}{m}\dot{\mathbf{b}}_3 - \frac{T}{m}\ddot{\mathbf{b}}_3
+\end{align}
+Using the kinematic relationship $\dot{\mathbf{R}} = \mathbf{R}S(\boldsymbol{\Omega})$, where $S(\cdot)$ is the skew-symmetric operator, the derivatives of the direction vector are:
+\begin{equation}
+    \dot{\mathbf{b}}_3 = \mathbf{R} S(\boldsymbol{\Omega}) \mathbf{e}_3
+\end{equation}
+\begin{equation}
+    \ddot{\mathbf{b}}_3 = \mathbf{R} \left( S(\dot{\boldsymbol{\Omega}}) \mathbf{e}_3 + S(\boldsymbol{\Omega})^2 \mathbf{e}_3 \right)
+\end{equation}
+Substituting the rotational dynamics $\dot{\boldsymbol{\Omega}} = \mathbf{I}^{-1}(\boldsymbol{\tau} - \boldsymbol{\Omega} \times \mathbf{I}\boldsymbol{\Omega})$ into the expression for $\ddot{\mathbf{b}}_3$, we isolate the terms multiplying the inputs.
+
+The system can now be written in the linearizable form:
+\begin{equation}
+    \begin{bmatrix} \mathbf{p}^{(4)} \\ \ddot{\psi} \end{bmatrix} = \mathbf{l}(\boldsymbol{\xi}, \boldsymbol{\zeta}) + \mathbf{J}(\boldsymbol{\xi}, \boldsymbol{\zeta}) \begin{bmatrix} \ddot{T} \\ \boldsymbol{\tau} \end{bmatrix}
+\end{equation}
+
+\subsection{Structure of Matrix J}
+The decoupling matrix $\mathbf{J} \in \mathbb{R}^{4 \times 4}$ constructed in the MATLAB script is composed of the following blocks:
+
+\begin{enumerate}
+    \item \textbf{Thrust to Position ($J_{pos,T}$):} From the term $-\frac{\ddot{T}}{m}\mathbf{b}_3$:
+    \begin{equation}
+        J_{pos,T} = -\frac{1}{m} \mathbf{b}_3
+    \end{equation}
+    
+    \item \textbf{Torque to Position ($J_{pos,\tau}$):} From the term $-\frac{T}{m}\mathbf{R} S(\mathbf{I}^{-1}\boldsymbol{\tau})\mathbf{e}_3$. Using the property $S(\mathbf{a})\mathbf{b} = -S(\mathbf{b})\mathbf{a}$:
+    \begin{equation}
+        J_{pos,\tau} = -\frac{T}{m} \mathbf{R} S(\mathbf{e}_3)^T \mathbf{I}^{-1}
+    \end{equation}
+    
+    \item \textbf{Yaw Dynamics Blocks:} Since thrust acceleration does not affect yaw, $J_{yaw,T} = 0$. The torque effect on yaw is extracted from the third row of the kinematic matrix $\mathbf{W}$:
+    \begin{equation}
+        J_{yaw,\tau} = \mathbf{W}_{row3} \mathbf{I}^{-1}
+    \end{equation}
+\end{enumerate}
+
+\section{Control Law Synthesis}
+
+The final control law consists of an inner non-linear loop and an outer linear loop.
+
+\subsection{Outer Linear Loop}
+We define a virtual linear input $\mathbf{v} \in \mathbb{R}^4$ to stabilize the error dynamics. For the position subsystem (4th order), we use a pole-placement controller:
+\begin{equation}
+    \mathbf{v}_{pos} = \mathbf{p}^{(4)}_{ref} - K_j \mathbf{e}_j - K_a \mathbf{e}_a - K_v \mathbf{e}_v - K_p \mathbf{e}_p
+\end{equation}
+where $\mathbf{e}_p, \mathbf{e}_v, \mathbf{e}_a, \mathbf{e}_j$ are the errors in position, velocity, acceleration, and jerk, respectively. Note that in the script, the inertial velocity error is correctly computed by rotating the body velocity: $\mathbf{e}_v = \mathbf{R}\mathbf{v}_{body} - \mathbf{v}_{ref}$.
+
+\subsection{Inner Non-linear Inversion}
+The physical control inputs (augmented) are computed by inverting the decoupling matrix:
+\begin{equation}
+    \mathbf{u}_{aug} = \mathbf{J}^{-1} (\mathbf{v} - \mathbf{l})
+\end{equation}
+This yields the required $\ddot{T}$ and $\boldsymbol{\tau}$. The state of the compensator is updated by integrating $\ddot{T}$ to obtain the physical thrust $T$ sent to the plant.
