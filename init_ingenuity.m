@@ -44,3 +44,5 @@ title('Altitude (-Z)'); grid on;
 figure(2);
 plot(t, xi(:,4:6)); 
 legend('u','v','w'); title('Body Velocities'); grid on;
+
+pause
